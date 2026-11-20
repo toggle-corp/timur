@@ -22,8 +22,10 @@ export interface GoogleCalendarEvent {
 export interface GoogleCalendarContextValue {
     isAvailable: boolean;
     isConnected: boolean;
+    // Connected before on this device, so connecting again needs no account choice or consent
+    wasConnected: boolean;
     expiresAt: number | undefined;
-    connect: () => void;
+    connect: (email?: string) => void;
     disconnect: () => void;
     fetchEvents: (
         date: string,
@@ -39,6 +41,7 @@ export interface GoogleCalendarContextValue {
 const GoogleCalendarContext = createContext<GoogleCalendarContextValue>({
     isAvailable: false,
     isConnected: false,
+    wasConnected: false,
     expiresAt: undefined,
     connect: () => {
         // eslint-disable-next-line no-console

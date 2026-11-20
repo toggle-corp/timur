@@ -1,5 +1,7 @@
 import {
     Suspense,
+    useCallback,
+    useContext,
     useDeferredValue,
     useMemo,
 } from 'react';
@@ -16,6 +18,7 @@ import {
 import Button from '#components/Button';
 import DefaultMessage from '#components/DefaultMessage';
 import MonthlyCalendar from '#components/MonthlyCalendar';
+import UserContext from '#contexts/user';
 import {
     type DayEventsAndDeadlinesQuery,
     type DayEventsAndDeadlinesQueryVariables,
@@ -147,14 +150,23 @@ function StartSidebar(props: Props) {
     const {
         isAvailable: isGoogleCalendarAvailable,
         isConnected: isGoogleCalendarConnected,
+        wasConnected: wasGoogleCalendarConnected,
         expiresAt: googleCalendarExpiresAt,
         connect: connectGoogleCalendar,
         disconnect: disconnectGoogleCalendar,
     } = useGoogleCalendar();
+    const { userAuth } = useContext(UserContext);
+    const userEmail = userAuth?.email;
+
+    const handleGoogleCalendarConnect = useCallback(() => {
+        connectGoogleCalendar(userEmail);
+    }, [connectGoogleCalendar, userEmail]);
 
     const googleCalendarStatusMessage = useMemo(() => {
         if (!isGoogleCalendarConnected) {
-            return 'Connect to view events from Google Calendar. ✨';
+            return wasGoogleCalendarConnected
+                ? 'The connection expired. Reconnect to view events from Google Calendar.'
+                : 'Connect to view events from Google Calendar. ✨';
         }
         if (!googleCalendarExpiresAt) {
             return 'Connected to Google Calendar.';
@@ -164,7 +176,14 @@ function StartSidebar(props: Props) {
             timeStyle: 'short',
         });
         return `Connected. Integration expires on ${expiresOn}.`;
-    }, [isGoogleCalendarConnected, googleCalendarExpiresAt]);
+    }, [isGoogleCalendarConnected, wasGoogleCalendarConnected, googleCalendarExpiresAt]);
+
+    let googleCalendarButtonLabel = 'Connect';
+    if (isGoogleCalendarConnected) {
+        googleCalendarButtonLabel = 'Disconnect';
+    } else if (wasGoogleCalendarConnected) {
+        googleCalendarButtonLabel = 'Reconnect';
+    }
 
     const addedDescriptions = useMemo(() => {
         const list: string[] = [];
@@ -218,11 +237,11 @@ function StartSidebar(props: Props) {
                         title={googleCalendarStatusMessage}
                         onClick={isGoogleCalendarConnected
                             ? disconnectGoogleCalendar
-                            : connectGoogleCalendar}
+                            : handleGoogleCalendarConnect}
                         variant="tertiary"
                         icons={<RiGoogleFill />}
                     >
-                        {isGoogleCalendarConnected ? 'Disconnect' : 'Connect'}
+                        {googleCalendarButtonLabel}
                     </Button>
                 )}
             </div>

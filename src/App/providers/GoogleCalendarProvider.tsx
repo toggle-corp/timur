@@ -16,6 +16,7 @@ import GoogleCalendarContext, {
 } from '#contexts/googleCalendar';
 
 const STORAGE_KEY = 'timur-google-calendar-token';
+const CONNECTED_KEY = 'timur-google-calendar-connected';
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
 const GCAL_QUERY_KEY = 'googleCalendarEvents';
@@ -35,6 +36,14 @@ function getStoredToken(): StoredToken | null {
     }
 }
 
+function getWasConnected() {
+    try {
+        return localStorage.getItem(CONNECTED_KEY) === 'true';
+    } catch {
+        return false;
+    }
+}
+
 function isTokenValid(token: StoredToken | null): token is StoredToken {
     if (!token) return false;
     return Date.now() < token.expiresAt - 60_000;
@@ -50,6 +59,7 @@ function GoogleCalendarProvider(props: Props) {
     const clientId = import.meta.env.APP_GOOGLE_OAUTH_CLIENT_ID as string | undefined;
 
     const [storedToken, setStoredToken] = useState<StoredToken | null>(() => getStoredToken());
+    const [wasConnected, setWasConnected] = useState(getWasConnected);
 
     const isConnected = isTokenValid(storedToken);
 
@@ -70,7 +80,9 @@ function GoogleCalendarProvider(props: Props) {
             expiresAt: Date.now() + expiresIn * 1000,
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(token));
+        localStorage.setItem(CONNECTED_KEY, 'true');
         setStoredToken(token);
+        setWasConnected(true);
     }, []);
 
     const clearToken = useCallback(() => {
@@ -88,13 +100,17 @@ function GoogleCalendarProvider(props: Props) {
         },
     });
 
-    const connect = useCallback(() => {
-        login();
-    }, [login]);
+    // NOTE: After the first connection, an empty prompt with the account hint lets Google
+    // close the popup by itself, without an account choice or a consent screen
+    const connect = useCallback((email?: string) => {
+        login(wasConnected ? { prompt: '', hint: email } : { hint: email });
+    }, [login, wasConnected]);
 
     const disconnect = useCallback(() => {
         googleLogout();
         clearToken();
+        localStorage.removeItem(CONNECTED_KEY);
+        setWasConnected(false);
         queryClient.removeQueries({ queryKey: [GCAL_QUERY_KEY] });
     }, [clearToken, queryClient]);
 
@@ -146,6 +162,7 @@ function GoogleCalendarProvider(props: Props) {
     const value = useMemo<GoogleCalendarContextValue>(() => ({
         isAvailable: !!clientId,
         isConnected,
+        wasConnected,
         expiresAt: storedToken?.expiresAt,
         connect,
         disconnect,
@@ -154,6 +171,7 @@ function GoogleCalendarProvider(props: Props) {
     }), [
         clientId,
         isConnected,
+        wasConnected,
         storedToken?.expiresAt,
         connect,
         disconnect,
