@@ -15,7 +15,7 @@ interface Props {
     children: React.ReactNode;
 }
 
-// Goes back in history when the app has one, else opens the daily journal
+// Goes back in history when the app has one, else opens the home page
 function BackLink(props: Props) {
     const {
         className,
@@ -35,7 +35,7 @@ function BackLink(props: Props) {
     return (
         <Link
             className={_cs(styles.backLink, className)}
-            to="dailyJournal"
+            to="home"
             variant="tertiary"
             icons={<RiArrowLeftLine />}
             onClick={handleClick}

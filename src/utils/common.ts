@@ -10,6 +10,8 @@ import {
 } from 'match-sorter';
 import { ulid } from 'ulidx';
 
+import { type DateLike } from '#utils/temporal';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Func = (...args:any[]) => any;
 export function isCallable<T, X extends Func>(value: T | X): value is X {
@@ -303,8 +305,21 @@ const dateTimeFormatter = new Intl.DateTimeFormat(
     },
 );
 
-export function formatDateTime(date: Date) {
-    return dateTimeFormatter.format(date);
+export function formatDateTime(date: DateLike) {
+    return dateTimeFormatter.format(new Date(date));
+}
+
+const dateFormatter = new Intl.DateTimeFormat(
+    [],
+    {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+    },
+);
+
+export function formatDate(date: DateLike) {
+    return dateFormatter.format(new Date(date));
 }
 
 export function rankedSearchOnList<T>(

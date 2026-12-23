@@ -47,17 +47,6 @@
                 background-color: var(--color-foreground);
             }
 
-            .head-row {
-                border-bottom: var(--width-separator-sm) solid var(--color-separator);
-                padding: var(--spacing-xs) var(--spacing-md);
-                color: var(--color-text-muted);
-                font-size: var(--font-size-xs);
-
-                @container api-tokens (max-width: 56rem) {
-                    display: none;
-                }
-            }
-
             .message {
                 border: var(--width-separator-sm) dashed var(--color-separator-strong);
                 border-radius: var(--border-radius-lg);
@@ -72,7 +61,12 @@
             }
         }
 
-        .list-foot {
+        .filters {
+            align-self: flex-start;
+            width: 12rem;
+        }
+
+        .list-note {
             color: var(--color-text-muted);
             font-size: var(--font-size-xs);
         }

@@ -8,7 +8,7 @@ type InheritedProps<T> = (Omit<InputContainerProps, 'input' | 'htmlFor'> & Omit<
 interface Props<T> extends InheritedProps<T> {
     inputElementRef?: React.RefObject<HTMLInputElement | null>;
     inputClassName?: string;
-    type?: 'text' | 'password' | 'date';
+    type?: 'text' | 'password';
 }
 
 function TextInput<const T>(props: Props<T>) {

@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { RiErrorWarningLine } from 'react-icons/ri';
 import {
     _cs,
     isDefined,
+    listToGroupList,
+    mapToList,
 } from '@togglecorp/fujs';
 
 import ConfirmButton from '#components/ConfirmButton';
@@ -9,13 +12,10 @@ import Message from '#components/Message';
 import Pill from '#components/Pill';
 import { type MyApiTokensQuery } from '#generated/types/graphql';
 import useFormattedRelativeDate from '#hooks/useFormattedRelativeDate';
+import { formatDate } from '#utils/common';
 
-import {
-    formatDate,
-    TOKEN_PREFIX,
-} from '../common';
+import { TOKEN_PREFIX } from '../common';
 
-import shared from '../shared.module.css';
 import styles from './styles.module.css';
 
 export type ApiToken = MyApiTokensQuery['private']['myApiTokens'][number];
@@ -28,6 +28,32 @@ const statusPillVariants: Record<DisplayStatus, 'success' | 'warning' | 'error' 
     expired: 'error',
     revoked: 'default',
 };
+
+interface ScopeSummary {
+    key: string;
+    label: string;
+    access: string;
+    description: string;
+}
+
+// One entry per resource, e.g. "Journal" with "read, write"
+function getScopeSummaries(
+    scopes: string[],
+    scopeOptionsByKey: Partial<Record<string, ScopeOption>>,
+): ScopeSummary[] {
+    const options = scopes.map((scope) => scopeOptionsByKey[scope]).filter(isDefined);
+    const optionsByResource = listToGroupList(options, (option) => option.resource);
+    return mapToList(optionsByResource, (resourceOptions, resource) => {
+        const hasRead = resourceOptions.some((option) => option.action === 'read');
+        const hasWrite = resourceOptions.some((option) => option.action === 'write');
+        return {
+            key: resource,
+            label: resourceOptions[0]?.resourceLabel ?? resource,
+            access: [hasRead && 'read', hasWrite && 'write'].filter(Boolean).join(', '),
+            description: resourceOptions.map((option) => option.description).join(' '),
+        };
+    });
+}
 
 interface Props {
     token: ApiToken;
@@ -56,117 +82,109 @@ function ApiTokenRow(props: Props) {
     const revokedRelative = useFormattedRelativeDate(token.revokedAt);
 
     const maskedToken = `${TOKEN_PREFIX}${token.prefix}…`;
+    const isLive = displayStatus === 'active' || displayStatus === 'soon';
+
+    const scopeSummaries = useMemo(
+        () => getScopeSummaries(token.scopes, scopeOptionsByKey),
+        [token.scopes, scopeOptionsByKey],
+    );
+
+    const createdText = `Created ${createdRelative.toLowerCase()}`;
+    const lastUsedText = token.lastUsedAt
+        ? `Last used ${lastUsedRelative.toLowerCase()}`
+        : 'Never used';
+
+    // Expired and revoked tokens are labelled with their status
+    let lifetimeLabel: string | undefined;
+    let lifetimeValue: string;
+    let lifetimeNote: string;
+    if (displayStatus === 'revoked') {
+        lifetimeLabel = statusLabel;
+        lifetimeValue = revokedRelative;
+        lifetimeNote = `Was due to expire ${formatDate(token.expiresAt)}`;
+    } else if (displayStatus === 'expired') {
+        lifetimeLabel = statusLabel;
+        lifetimeValue = formatDate(token.expiresAt);
+        lifetimeNote = expiresRelative;
+    } else {
+        lifetimeLabel = 'Expires';
+        lifetimeValue = formatDate(token.expiresAt);
+        lifetimeNote = expiresRelative;
+    }
 
     return (
-        <div
+        <article
             className={_cs(
-                shared.tokenGrid,
                 styles.apiTokenRow,
-                displayStatus === 'revoked' && styles.revokedRow,
+                !isLive && styles.inactive,
             )}
-            role="row"
+            aria-label={token.name}
         >
-            <div
-                className={styles.nameCell}
-                role="cell"
-            >
-                <div className={styles.name}>
-                    {token.name}
-                </div>
-                <div className={styles.prefix}>
-                    {maskedToken}
-                </div>
-            </div>
-            <div
-                className={styles.scopesCell}
-                role="cell"
-            >
-                {token.scopes.map((scope) => (
-                    <Pill
-                        key={scope}
-                        size="sm"
-                        title={scopeOptionsByKey[scope]?.description}
-                    >
-                        {scopeOptionsByKey[scope]?.label}
-                    </Pill>
-                ))}
-            </div>
-            <div className={styles.meta}>
-                <div
-                    className={styles.when}
-                    role="cell"
-                >
-                    <span className={styles.cellLabel}>Created</span>
-                    {createdRelative}
-                    <small>{formatDate(token.createdAt)}</small>
-                </div>
-                {displayStatus === 'revoked' ? (
-                    <div
-                        className={styles.when}
-                        role="cell"
-                    >
-                        <span className={styles.cellLabel}>Expires</span>
-                        {formatDate(token.expiresAt)}
-                    </div>
-                ) : (
-                    <div
-                        className={_cs(
-                            styles.when,
-                            displayStatus === 'soon' && styles.warning,
-                            displayStatus === 'expired' && styles.error,
-                        )}
-                        role="cell"
-                    >
-                        <span className={styles.cellLabel}>
-                            {displayStatus === 'expired' ? 'Expired' : 'Expires'}
-                        </span>
-                        {expiresRelative}
-                        <small>{formatDate(token.expiresAt)}</small>
-                    </div>
-                )}
-                <div
-                    className={_cs(
-                        styles.when,
-                        !token.lastUsedAt && styles.muted,
+            <div className={styles.identity}>
+                <div className={styles.titleLine}>
+                    <h4 className={styles.name}>
+                        {token.name}
+                    </h4>
+                    {/* Expired and revoked tokens show what happened in the lifetime column */}
+                    {isLive && (
+                        <Pill
+                            className={styles.statusPill}
+                            size="sm"
+                            variant={statusPillVariants[displayStatus]}
+                            icon={(
+                                <span
+                                    className={styles.statusDot}
+                                    aria-hidden
+                                />
+                            )}
+                        >
+                            {statusLabel}
+                        </Pill>
                     )}
-                    role="cell"
-                >
-                    <span className={styles.cellLabel}>Last used</span>
-                    {token.lastUsedAt ? lastUsedRelative : 'Never used'}
                 </div>
-            </div>
-            <div
-                className={styles.statusCell}
-                role="cell"
-            >
-                <Pill
-                    className={styles.statusPill}
-                    size="sm"
-                    variant={statusPillVariants[displayStatus]}
-                    icon={displayStatus !== 'revoked' && (
-                        <span
-                            className={styles.statusDot}
-                            aria-hidden
-                        />
-                    )}
+                <div className={styles.facts}>
+                    <code className={styles.prefix}>{maskedToken}</code>
+                    <span title={formatDate(token.createdAt)}>
+                        {createdText}
+                    </span>
+                    <span>
+                        {lastUsedText}
+                    </span>
+                </div>
+                <ul
+                    className={styles.scopes}
+                    aria-label="Scopes"
                 >
-                    {statusLabel}
-                </Pill>
-                {displayStatus === 'revoked' && token.revokedAt && (
-                    <small>{revokedRelative}</small>
-                )}
+                    {scopeSummaries.map((scope) => (
+                        <li
+                            key={scope.key}
+                            className={styles.scope}
+                            title={scope.description}
+                        >
+                            <span className={styles.scopeResource}>{scope.label}</span>
+                            <span className={styles.scopeAccess}>{scope.access}</span>
+                        </li>
+                    ))}
+                </ul>
             </div>
             <div
-                className={styles.actionCell}
-                role="cell"
+                className={_cs(
+                    styles.lifetime,
+                    displayStatus === 'soon' && styles.warning,
+                    displayStatus === 'expired' && styles.error,
+                )}
             >
-                {(displayStatus === 'active' || displayStatus === 'soon') && (
+                <span className={styles.lifetimeLabel}>{lifetimeLabel}</span>
+                <span className={styles.lifetimeValue}>{lifetimeValue}</span>
+                <span className={styles.lifetimeNote}>{lifetimeNote}</span>
+            </div>
+            <div className={styles.actions}>
+                {isLive && (
                     <ConfirmButton
                         name={token.id}
                         onClick={onRevoke}
                         title="Revoke token"
                         variant="tertiary"
-                        spacing="sm"
                         disabled={revokeDisabled}
                         confirmDisabled={revokeDisabled}
                         confirmHeading={`Revoke "${token.name}"?`}
@@ -205,7 +223,7 @@ function ApiTokenRow(props: Props) {
                     </small>
                 )}
             </div>
-        </div>
+        </article>
     );
 }
 

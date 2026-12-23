@@ -547,7 +547,7 @@ export function Component() {
             contentClassName={styles.mainContent}
         >
             <BackLink>
-                Back to Journal
+                Back
             </BackLink>
             <div className={styles.layout}>
                 <div className={styles.settingsColumn}>

@@ -182,6 +182,9 @@ interface Props {
     selectedDate: string | undefined;
     onDateClick?: (date: string) => void;
     lastEditedAt?: number | null;
+    // Dates outside this range (YYYY-MM-DD, inclusive) cannot be picked
+    minDate?: string;
+    maxDate?: string;
 }
 
 function MonthlyCalendar(props: Props) {
@@ -192,6 +195,8 @@ function MonthlyCalendar(props: Props) {
         dateClassName,
         lastEditedAt,
         selectedDate,
+        minDate,
+        maxDate,
     } = props;
 
     const { year: yearFromContext, month: monthFromContext } = useContext(DateContext);
@@ -372,6 +377,8 @@ function MonthlyCalendar(props: Props) {
                     const info = dateInfoMap.get(date);
 
                     const isFuture = date > fullDate;
+                    const isOutOfRange = (!!minDate && date < minDate)
+                        || (!!maxDate && date > maxDate);
 
                     const isWeekend = day.dayOfWeek === 0 || day.dayOfWeek === 6;
                     const isOffDay = isWeekend
@@ -391,6 +398,7 @@ function MonthlyCalendar(props: Props) {
                     return (
                         <Button
                             onClick={onDateClick}
+                            disabled={isOutOfRange}
                             className={_cs(
                                 styles.date,
                                 fullDate === date && styles.today,

@@ -23,12 +23,10 @@ import {
 } from 'urql';
 
 import Button from '#components/Button';
-import Checkbox from '#components/Checkbox';
+import DateInput from '#components/DateInput';
 import Dialog from '#components/Dialog';
-import InputHint from '#components/InputHint';
-import InputLabel from '#components/InputLabel';
 import Message from '#components/Message';
-import RadioInput from '#components/RadioInput';
+import SegmentedInput, { type SegmentOption } from '#components/SegmentedInput';
 import TextInput from '#components/TextInput';
 import DateContext from '#contexts/date';
 import {
@@ -38,20 +36,21 @@ import {
     type MyApiTokensQuery,
 } from '#generated/types/graphql';
 import useCopyToClipboard from '#hooks/useCopyToClipboard';
-import { addDays } from '#utils/common';
+import {
+    addDays,
+    formatDate,
+    formatDateTime,
+} from '#utils/common';
 import {
     type FieldErrors,
     getFieldErrors,
 } from '#utils/errors';
 
 import {
-    formatDate,
-    formatTimestamp,
     getEndOfDay,
     TOKEN_PREFIX,
 } from '../common';
 
-import shared from '../shared.module.css';
 import styles from './styles.module.css';
 
 const CREATE_API_TOKEN = gql`
@@ -97,8 +96,23 @@ const expiryOptions: ExpiryOption[] = [
     { key: '365', label: '1 year' },
     { key: 'custom', label: 'Custom' },
 ];
-const expiryKeySelector = (option: ExpiryOption) => option.key;
-const expiryLabelSelector = (option: ExpiryOption) => option.label;
+
+type AccessLevel = 'none' | 'read' | 'write';
+
+function getAccessOptions(
+    read: ScopeOption | undefined,
+    write: ScopeOption | undefined,
+): SegmentOption<AccessLevel>[] {
+    return [
+        { key: 'none', label: 'None' },
+        ...(read
+            ? [{ key: 'read' as const, label: 'Read', title: read.description }]
+            : []),
+        ...(write
+            ? [{ key: 'write' as const, label: 'Read & write', title: write.description }]
+            : []),
+    ];
+}
 
 interface ScopeGroup {
     key: string;
@@ -106,6 +120,7 @@ interface ScopeGroup {
     description: string;
     read: ScopeOption | undefined;
     write: ScopeOption | undefined;
+    accessOptions: SegmentOption<AccessLevel>[];
 }
 
 // Rows of the scope table: one per resource, with its read and write scopes
@@ -124,6 +139,7 @@ function getScopeGroups(options: ScopeOption[]): ScopeGroup[] {
             description: primary.resourceDescription,
             read,
             write,
+            accessOptions: getAccessOptions(read, write),
         };
     }).filter(isDefined);
 }
@@ -133,6 +149,19 @@ interface Props {
     onClose: () => void;
     onCreate: () => void;
 }
+
+// Write includes read, so a resource has one access level rather than two checkboxes
+function getAccessLevel(group: ScopeGroup, scopes: ApiTokenScopeEnum[]): AccessLevel {
+    if (group.write && scopes.includes(group.write.key)) {
+        return 'write';
+    }
+    if (group.read && scopes.includes(group.read.key)) {
+        return 'read';
+    }
+    return 'none';
+}
+
+const isGrantingAccess = (level: AccessLevel) => level !== 'none';
 
 function CreateApiTokenDialog(props: Props) {
     const {
@@ -147,11 +176,16 @@ function CreateApiTokenDialog(props: Props) {
     const maxDateLabel = formatDate(decodeDate(maxDate));
 
     const nameInputRef = useRef<HTMLInputElement>(null);
-    const scopesLabelId = useId();
+    const nameLabelId = useId();
+    const expiryLabelId = useId();
+    const expirySummaryId = useId();
+    const accessLabelId = useId();
 
     const [name, setName] = useState<string | undefined>();
     const [expiry, setExpiry] = useState<ExpiryKey>('30');
     const [customDate, setCustomDate] = useState<string | undefined>();
+    // A typed date that cannot be used, shown in the summary line
+    const [customDateError, setCustomDateError] = useState<string | undefined>();
     const [scopes, setScopes] = useState<ApiTokenScopeEnum[]>([]);
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
     const [createdToken, setCreatedToken] = useState<CreatedToken | undefined>();
@@ -166,6 +200,26 @@ function CreateApiTokenDialog(props: Props) {
     const scopeGroups = useMemo(() => getScopeGroups(scopeOptions), [scopeOptions]);
 
     const expiresAt = expiry === 'custom' ? customDate : addDays(today, Number(expiry));
+    const expiryError = (expiry === 'custom' ? customDateError : undefined)
+        ?? fieldErrors.expiresAt;
+
+    let expirySummary: React.ReactNode;
+    if (isDefined(expiryError)) {
+        expirySummary = expiryError;
+    } else if (isDefined(expiresAt)) {
+        expirySummary = (
+            <>
+                Stops working on
+                {' '}
+                <b className={styles.emphasis}>
+                    {formatDateTime(getEndOfDay(expiresAt))}
+                </b>
+                .
+            </>
+        );
+    } else {
+        expirySummary = `Pick any date from tomorrow to ${maxDateLabel}.`;
+    }
 
     const handleNameChange = useCallback((value: string | undefined) => {
         setName(value);
@@ -182,26 +236,19 @@ function CreateApiTokenDialog(props: Props) {
         setFieldErrors((oldErrors) => ({ ...oldErrors, expiresAt: undefined }));
     }, []);
 
-    const handleScopeChange = useCallback((checked: boolean, scope: ApiTokenScopeEnum) => {
-        setScopes((oldScopes) => {
-            const otherScopes = oldScopes.filter((item) => item !== scope);
-            if (!checked) {
-                return otherScopes;
-            }
-            const option = scopeOptions.find((item) => item.key === scope);
-            // Write includes read of the same resource
-            const readScope = option?.action === 'write'
-                ? scopeOptions.find((item) => (
-                    item.resource === option.resource && item.action === 'read'
-                ))?.key
-                : undefined;
-            if (isDefined(readScope) && !otherScopes.includes(readScope)) {
-                return [...otherScopes, scope, readScope];
-            }
-            return [...otherScopes, scope];
-        });
+    const handleAccessChange = useCallback((level: AccessLevel, groupKey: string) => {
+        const group = scopeGroups.find((item) => item.key === groupKey);
+        if (!group) {
+            return;
+        }
+        const groupScopes = [group.read?.key, group.write?.key].filter(isDefined);
+        setScopes((oldScopes) => [
+            ...oldScopes.filter((scope) => !groupScopes.includes(scope)),
+            ...(level !== 'none' && group.read ? [group.read.key] : []),
+            ...(level === 'write' && group.write ? [group.write.key] : []),
+        ]);
         setFieldErrors((oldErrors) => ({ ...oldErrors, scopes: undefined }));
-    }, [scopeOptions]);
+    }, [scopeGroups]);
 
     const handleSubmit = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -262,7 +309,7 @@ function CreateApiTokenDialog(props: Props) {
             >
                 <p className={styles.revealMeta}>
                     <b>{token.name}</b>
-                    {` was created. It expires on ${formatTimestamp(token.expiresAt)}.`}
+                    {` was created. It expires on ${formatDateTime(token.expiresAt)}.`}
                 </p>
                 <Message
                     variant="warning"
@@ -340,143 +387,128 @@ function CreateApiTokenDialog(props: Props) {
                 onSubmit={handleSubmit}
                 noValidate
             >
-                <TextInput
-                    inputElementRef={nameInputRef}
-                    name={undefined}
-                    label="Name"
-                    variant="general"
-                    value={name}
-                    onChange={handleNameChange}
-                    placeholder="e.g. Laptop scripts"
-                    autoComplete="off"
-                    maxLength={NAME_MAX_LENGTH}
-                    hint={`Where the token is used, so you can tell tokens apart later. Up to ${NAME_MAX_LENGTH} characters.`}
-                    error={fieldErrors.name}
-                    aria-invalid={isDefined(fieldErrors.name)}
-                    withAsterisk
-                />
-                <div className={styles.field}>
-                    <RadioInput
-                        name="expiry"
-                        label="Expires after"
-                        options={expiryOptions}
-                        keySelector={expiryKeySelector}
-                        labelSelector={expiryLabelSelector}
-                        value={expiry}
-                        onChange={handleExpiryChange}
-                        listContainerClassName={styles.radios}
-                        hint={expiry !== 'custom' && isDefined(expiresAt) && (
-                            <>
-                                Expires on
-                                {' '}
-                                <b>{formatTimestamp(getEndOfDay(expiresAt))}</b>
-                                .
-                            </>
-                        )}
-                        error={expiry !== 'custom' ? fieldErrors.expiresAt : undefined}
-                    />
-                    {expiry === 'custom' && (
-                        <TextInput
-                            className={styles.dateInput}
-                            name={undefined}
-                            type="date"
-                            label="Expiry date"
-                            variant="general"
-                            value={customDate}
-                            onChange={handleCustomDateChange}
-                            min={minDate}
-                            max={maxDate}
-                            hint={`Any date from tomorrow to ${maxDateLabel}.`}
-                            error={fieldErrors.expiresAt}
-                            aria-invalid={isDefined(fieldErrors.expiresAt)}
-                        />
-                    )}
-                </div>
-                <div
-                    className={styles.field}
-                    role="group"
-                    aria-labelledby={scopesLabelId}
-                >
-                    <InputLabel
-                        id={scopesLabelId}
-                        required
+                <section className={styles.section}>
+                    <h4
+                        id={nameLabelId}
+                        className={styles.sectionLabel}
                     >
-                        Scopes
-                    </InputLabel>
-                    <div
+                        Name
+                    </h4>
+                    <TextInput
+                        inputElementRef={nameInputRef}
+                        name={undefined}
+                        variant="general"
+                        value={name}
+                        onChange={handleNameChange}
+                        placeholder="e.g. Laptop scripts"
+                        autoComplete="off"
+                        maxLength={NAME_MAX_LENGTH}
+                        error={fieldErrors.name}
+                        aria-labelledby={nameLabelId}
+                        aria-invalid={isDefined(fieldErrors.name)}
+                        required
+                    />
+                    <p className={styles.sectionHint}>
+                        Where you use it, so you can tell tokens apart later.
+                    </p>
+                </section>
+                <section className={styles.section}>
+                    <h4
+                        id={expiryLabelId}
+                        className={styles.sectionLabel}
+                    >
+                        Expires
+                    </h4>
+                    <div className={styles.expiryControls}>
+                        <SegmentedInput
+                            name={undefined}
+                            options={expiryOptions}
+                            value={expiry}
+                            onChange={handleExpiryChange}
+                            aria-labelledby={expiryLabelId}
+                            aria-describedby={expirySummaryId}
+                        />
+                        {expiry === 'custom' && (
+                            <DateInput
+                                className={styles.dateInput}
+                                name={undefined}
+                                variant="general"
+                                value={customDate}
+                                onChange={handleCustomDateChange}
+                                minDate={minDate}
+                                maxDate={maxDate}
+                                error={fieldErrors.expiresAt}
+                                onErrorChange={setCustomDateError}
+                                aria-describedby={expirySummaryId}
+                            />
+                        )}
+                    </div>
+                    <p
+                        id={expirySummaryId}
                         className={_cs(
-                            styles.scopeTable,
+                            styles.sectionHint,
+                            isDefined(expiryError) && styles.error,
+                        )}
+                        aria-live="polite"
+                    >
+                        {expirySummary}
+                    </p>
+                </section>
+                <section className={styles.section}>
+                    <h4
+                        id={accessLabelId}
+                        className={styles.sectionLabel}
+                    >
+                        Access
+                    </h4>
+                    <ul
+                        className={_cs(
+                            styles.accessList,
                             isDefined(fieldErrors.scopes) && styles.errored,
                         )}
+                        aria-labelledby={accessLabelId}
                     >
-                        <div className={_cs(styles.scopeRow, styles.headRow)}>
-                            <span>Resource</span>
-                            <span>Read</span>
-                            <span>Write</span>
-                        </div>
                         {scopeGroups.map((group) => {
-                            const writeChecked = isDefined(group.write)
-                                && scopes.includes(group.write.key);
+                            const resourceLabelId = `${accessLabelId}-${group.key}`;
                             return (
-                                <div
+                                <li
                                     key={group.key}
-                                    className={styles.scopeRow}
+                                    className={styles.accessRow}
                                 >
-                                    <div>
-                                        <div className={styles.resource}>
+                                    <div className={styles.resource}>
+                                        <span
+                                            id={resourceLabelId}
+                                            className={styles.resourceName}
+                                        >
                                             {group.label}
-                                        </div>
-                                        <div className={styles.description}>
+                                        </span>
+                                        <span className={styles.resourceDescription}>
                                             {group.description}
-                                        </div>
+                                        </span>
                                     </div>
-                                    {isDefined(group.read) ? (
-                                        <Checkbox
-                                            className={styles.check}
-                                            name={group.read.key}
-                                            value={writeChecked || scopes.includes(group.read.key)}
-                                            onChange={handleScopeChange}
-                                            disabled={writeChecked}
-                                            tooltip={group.read.description}
-                                            label={(
-                                                <span className={shared.visuallyHidden}>
-                                                    {group.read.label}
-                                                </span>
-                                            )}
-                                        />
-                                    ) : <span aria-hidden />}
-                                    {isDefined(group.write) ? (
-                                        <Checkbox
-                                            className={styles.check}
-                                            name={group.write.key}
-                                            value={writeChecked}
-                                            onChange={handleScopeChange}
-                                            tooltip={group.write.description}
-                                            label={(
-                                                <span className={shared.visuallyHidden}>
-                                                    {group.write.label}
-                                                </span>
-                                            )}
-                                        />
-                                    ) : <span aria-hidden />}
-                                </div>
+                                    <SegmentedInput
+                                        className={styles.accessChoice}
+                                        name={group.key}
+                                        options={group.accessOptions}
+                                        value={getAccessLevel(group, scopes)}
+                                        onChange={handleAccessChange}
+                                        isAccented={isGrantingAccess}
+                                        aria-labelledby={resourceLabelId}
+                                    />
+                                </li>
                             );
                         })}
-                    </div>
-                    <InputHint className={styles.hint}>
-                        Write includes read.
-                        Some data links to other resources:
-                        time entries show their project only with Projects read.
-                    </InputHint>
-                    {isDefined(fieldErrors.scopes) && (
-                        <InputHint
-                            className={styles.hint}
-                            error
-                        >
+                    </ul>
+                    {isDefined(fieldErrors.scopes) ? (
+                        <p className={_cs(styles.sectionHint, styles.error)}>
                             {fieldErrors.scopes}
-                        </InputHint>
+                        </p>
+                    ) : (
+                        <p className={styles.sectionHint}>
+                            Time entries show their project only when Projects can be read.
+                        </p>
                     )}
-                </div>
+                </section>
                 {isDefined(fieldErrors.nonFieldErrors) && (
                     <Message
                         variant="error"

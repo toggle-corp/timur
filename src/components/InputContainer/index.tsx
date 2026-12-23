@@ -17,6 +17,8 @@ export interface Props {
     iconsContainerClassName?: string;
     disabled?: boolean;
     error?: React.ReactNode;
+    // Shows the error look without text, for a field whose error is shown elsewhere
+    errored?: boolean;
     hint?: React.ReactNode;
     icons?: React.ReactNode;
     input: React.ReactNode;
@@ -42,6 +44,7 @@ function InputContainer(props: Props) {
         className,
         disabled,
         error,
+        errored,
         hint,
         icons,
         input,
@@ -86,7 +89,7 @@ function InputContainer(props: Props) {
                 variant === 'form' && styles.form,
                 variant === 'general' && styles.general,
                 disabled && styles.disabled,
-                isDefined(error) && styles.errored,
+                (errored || isDefined(error)) && styles.errored,
                 className,
             )}
         >

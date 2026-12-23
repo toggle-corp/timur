@@ -23,6 +23,7 @@ import Button from '#components/Button';
 import List from '#components/List';
 import Message from '#components/Message';
 import Page from '#components/Page';
+import SelectInput from '#components/SelectInput';
 import {
     type ApiTokenStatusEnum,
     type MyApiTokensQuery,
@@ -40,7 +41,6 @@ import ApiTokenRow, {
 import { MAX_ACTIVE_TOKENS } from './common';
 import CreateApiTokenDialog from './CreateApiTokenDialog';
 
-import shared from './shared.module.css';
 import styles from './styles.module.css';
 
 const MY_API_TOKENS = gql`
@@ -151,6 +151,22 @@ function compareTokenItems(a: TokenItem, b: TokenItem) {
 
 const tokenKeySelector = (item: TokenItem) => item.token.id;
 
+interface FilterOption {
+    key: StatusFilter;
+    label: string;
+}
+const filterKeySelector = (option: FilterOption) => option.key;
+const filterLabelSelector = (option: FilterOption) => option.label;
+
+type StatusFilter = 'all' | ApiTokenStatusEnum;
+
+const filterKeys: StatusFilter[] = ['all', 'ACTIVE', 'EXPIRED', 'REVOKED'];
+
+// "Active" covers tokens that expire soon as well
+function matchesFilter(filter: StatusFilter, displayStatus: DisplayStatus) {
+    return filter === 'all' || displayStatusToStatus[displayStatus] === filter;
+}
+
 // eslint-disable-next-line import/prefer-default-export
 export function Component() {
     const limitMessageId = useId();
@@ -160,6 +176,7 @@ export function Component() {
     const [dialogScopeOptions, setDialogScopeOptions] = useState<
         MyApiTokensQuery['enums']['ApiTokenScopes'] | undefined
     >();
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [revokeError, setRevokeError] = useState<{ id: string, message: string } | undefined>();
 
     const [
@@ -183,9 +200,26 @@ export function Component() {
         [data, now],
     );
 
-    const activeCount = tokens.filter(
-        ({ displayStatus }) => displayStatus === 'active' || displayStatus === 'soon',
-    ).length;
+    const filterCounts = useMemo(
+        () => listToMap(
+            filterKeys,
+            (key) => key,
+            (key) => tokens.filter(({ displayStatus }) => matchesFilter(key, displayStatus)).length,
+        ),
+        [tokens],
+    );
+    const activeCount = filterCounts.ACTIVE;
+    // Filters only help once some tokens no longer work
+    const showFilters = activeCount < tokens.length;
+    const appliedFilter = showFilters ? statusFilter : 'all';
+
+    const visibleTokens = tokens.filter(
+        ({ displayStatus }) => matchesFilter(appliedFilter, displayStatus),
+    );
+    const showsInactive = visibleTokens.some(
+        ({ displayStatus }) => !matchesFilter('ACTIVE', displayStatus),
+    );
+
     const limitReached = activeCount >= MAX_ACTIVE_TOKENS;
 
     const scopeOptions = data?.enums.ApiTokenScopes;
@@ -203,6 +237,15 @@ export function Component() {
         ),
         [data],
     );
+
+    const filterOptions: FilterOption[] = filterKeys.map((key) => ({
+        key,
+        label: `${key === 'all' ? 'All' : statusLabels[key]} (${filterCounts[key]})`,
+    }));
+    const appliedFilterLabel = appliedFilter === 'all' ? undefined : statusLabels[appliedFilter];
+    const filteredEmptyMessage = isDefined(appliedFilterLabel)
+        ? `No ${appliedFilterLabel.toLowerCase()} tokens`
+        : undefined;
 
     const handleCreateClick = useCallback(() => {
         setDialogScopeOptions(scopeOptions);
@@ -256,7 +299,7 @@ export function Component() {
             contentClassName={styles.mainContent}
         >
             <BackLink>
-                Back to Journal
+                Back
             </BackLink>
             <div className={styles.pageHead}>
                 <div>
@@ -300,36 +343,33 @@ export function Component() {
                     )}
                 />
             )}
-            <div
-                className={_cs(styles.tokens, tokens.length > 0 && styles.withTokens)}
-                role="table"
+            {showFilters && (
+                <SelectInput
+                    className={styles.filters}
+                    name="statusFilter"
+                    variant="general"
+                    aria-label="Show tokens"
+                    options={filterOptions}
+                    keySelector={filterKeySelector}
+                    labelSelector={filterLabelSelector}
+                    value={appliedFilter}
+                    onChange={setStatusFilter}
+                    nonClearable
+                />
+            )}
+            <section
+                className={_cs(styles.tokens, visibleTokens.length > 0 && styles.withTokens)}
                 aria-label="API tokens"
             >
-                {tokens.length > 0 && (
-                    <div
-                        className={_cs(shared.tokenGrid, styles.headRow)}
-                        role="row"
-                    >
-                        <span role="columnheader">Name</span>
-                        <span role="columnheader">Scopes</span>
-                        <span role="columnheader">Created</span>
-                        <span role="columnheader">Expires</span>
-                        <span role="columnheader">Last used</span>
-                        <span role="columnheader">Status</span>
-                        <span role="columnheader">
-                            <span className={shared.visuallyHidden}>Actions</span>
-                        </span>
-                    </div>
-                )}
                 <List
-                    messageClassName={tokens.length === 0 ? styles.message : undefined}
-                    data={tokens}
+                    messageClassName={visibleTokens.length === 0 ? styles.message : undefined}
+                    data={visibleTokens}
                     keySelector={tokenKeySelector}
                     renderer={ApiTokenRow}
                     rendererParams={rendererParams}
                     pending={fetching}
                     errored={isDefined(error)}
-                    filtered={false}
+                    filtered={appliedFilter !== 'all'}
                     emptyMessage="You have no API tokens"
                     emptyDescription={(
                         <div className={styles.emptyDescription}>
@@ -346,14 +386,16 @@ export function Component() {
                             </Button>
                         </div>
                     )}
+                    filteredEmptyMessage={filteredEmptyMessage}
                     errorMessage="Could not load your API tokens"
-                    compact={tokens.length > 0}
+                    compact={visibleTokens.length > 0}
                     showSeparator
                 />
-            </div>
-            {tokens.length > 0 && (
-                <p className={styles.listFoot}>
-                    Revoked tokens leave this list 30 days after they are revoked.
+            </section>
+            {showsInactive && (
+                <p className={styles.listNote}>
+                    Expired and revoked tokens no longer work.
+                    Each leaves this list 30 days after it expired or was revoked.
                 </p>
             )}
             {dialogScopeOptions && (

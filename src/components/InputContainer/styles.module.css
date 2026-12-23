@@ -21,6 +21,10 @@
         border-radius: var(--border-radius-md);
         padding: var(--spacing-2xs);
         gap: var(--spacing-2xs);
+
+        &.errored {
+            border-color: var(--color-error);
+        }
     }
 
     &.disabled {
@@ -30,10 +34,6 @@
 
     &.read-only {
         background-color: var(--color-background);
-    }
-
-    &.general.errored {
-        border-color: var(--color-error);
     }
 
     &:focus-within {
