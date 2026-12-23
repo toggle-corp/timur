@@ -16,6 +16,7 @@ function TextInput<const T>(props: Props<T>) {
         actions,
         className,
         disabled,
+        error,
         hint,
         icons,
         inputClassName,
@@ -38,6 +39,7 @@ function TextInput<const T>(props: Props<T>) {
             className={className}
             actions={actions}
             disabled={disabled}
+            error={error}
             hint={hint}
             icons={icons}
             inputSectionClassName={inputSectionClassName}

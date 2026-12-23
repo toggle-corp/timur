@@ -1,0 +1,14 @@
+.input {
+    font-variant-numeric: tabular-nums;
+}
+
+.popup {
+    --popup-width: 16rem;
+
+    /* Open below the field, lined up with its start edge, like a native date picker */
+    position-area: bottom span-right;
+    position-try-fallbacks: top span-right, bottom span-left, top span-left;
+    margin: var(--spacing-2xs) 0;
+    padding: var(--spacing-sm);
+    max-height: unset;
+}

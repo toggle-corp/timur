@@ -1,0 +1,197 @@
+/*
+ * A token is shown as two parts: what it is and can do (left),
+ * and when it stops working (right), with the revoke action last.
+ */
+.api-token-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 13rem 6.5rem;
+    grid-template-areas: "identity lifetime actions";
+    align-items: start;
+    padding: var(--spacing-md) var(--spacing-lg);
+    gap: var(--spacing-lg);
+
+    /* Expired and revoked tokens stay listed for reference only */
+    &.inactive {
+        .name,
+        .facts,
+        .scopes,
+        .lifetime-value {
+            opacity: var(--opacity-disabled-element);
+        }
+    }
+
+    .identity {
+        display: flex;
+        grid-area: identity;
+        flex-direction: column;
+        min-width: 0;
+        gap: var(--spacing-xs);
+
+        .title-line {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: var(--spacing-sm);
+
+            .name {
+                margin: 0;
+                font-size: var(--font-size-lg);
+                font-weight: var(--font-weight-semibold);
+                overflow-wrap: anywhere;
+            }
+
+            .status-pill {
+                font-weight: var(--font-weight-semibold);
+
+                .status-dot {
+                    border-radius: var(--border-radius-full);
+                    background-color: currentColor;
+                    width: var(--spacing-2xs);
+                    height: var(--spacing-2xs);
+                }
+            }
+        }
+
+        .facts {
+            display: flex;
+            align-items: baseline;
+            flex-wrap: wrap;
+            color: var(--color-text-muted);
+            font-size: var(--font-size-sm);
+            gap: var(--spacing-2xs) var(--spacing-md);
+
+            .prefix {
+                font-family: var(--font-family-mono);
+                font-size: var(--font-size-xs);
+            }
+        }
+
+        .scopes {
+            display: flex;
+            flex-wrap: wrap;
+            margin: var(--spacing-2xs) 0 0;
+            padding: 0;
+            list-style: none;
+            gap: var(--spacing-2xs);
+
+            .scope {
+                display: inline-flex;
+                align-items: baseline;
+                border-radius: var(--border-radius-md);
+                background-color: var(--color-background);
+                padding: var(--spacing-3xs) var(--spacing-xs);
+                font-size: var(--font-size-xs);
+                gap: var(--spacing-2xs);
+
+                .scope-resource {
+                    font-weight: var(--font-weight-semibold);
+                }
+
+                .scope-access {
+                    color: var(--color-text-muted);
+                }
+
+                /* A scope that needs a permission the user no longer has */
+                &.blocked {
+                    align-items: center;
+                    outline: var(--width-separator-sm) solid var(--color-warning);
+                    color: var(--color-warning-text);
+
+                    .scope-access {
+                        color: inherit;
+                    }
+
+                    .blocked-icon {
+                        flex-shrink: 0;
+                    }
+                }
+            }
+        }
+    }
+
+    /* The date a token stops working is the fact people look for first */
+    .lifetime {
+        display: flex;
+        grid-area: lifetime;
+        flex-direction: column;
+        border-left: var(--width-separator-sm) solid var(--color-separator);
+        padding-left: var(--spacing-md);
+        gap: var(--spacing-3xs);
+
+        .lifetime-label {
+            color: var(--color-text-muted);
+            font-size: var(--font-size-xs);
+        }
+
+        .lifetime-value {
+            font-size: var(--font-size-md);
+            font-weight: var(--font-weight-semibold);
+        }
+
+        .lifetime-note {
+            color: var(--color-text-muted);
+            font-size: var(--font-size-xs);
+        }
+
+        &.warning {
+            border-left-color: var(--color-warning);
+
+            .lifetime-value,
+            .lifetime-note {
+                color: var(--color-warning-text);
+            }
+        }
+
+        &.error {
+            border-left-color: var(--color-error);
+
+            .lifetime-value,
+            .lifetime-note {
+                color: var(--color-error-text);
+            }
+        }
+    }
+
+    .actions {
+        display: flex;
+        grid-area: actions;
+        align-items: flex-end;
+        flex-direction: column;
+        justify-self: end;
+        gap: var(--spacing-3xs);
+
+        .revoke-error {
+            max-width: 12rem;
+            text-align: right;
+            color: var(--color-error-text);
+            font-size: var(--font-size-xs);
+        }
+    }
+
+    .confirm-description {
+        display: flex;
+        flex-direction: column;
+        max-width: 28rem;
+        gap: var(--spacing-md);
+
+        .mono {
+            font-family: var(--font-family-mono);
+        }
+    }
+
+    @container api-tokens (max-width: 40rem) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "identity identity"
+            "lifetime actions";
+        align-items: end;
+        padding: var(--spacing-md);
+        gap: var(--spacing-md);
+
+        .actions {
+            &:empty {
+                display: none;
+            }
+        }
+    }
+}

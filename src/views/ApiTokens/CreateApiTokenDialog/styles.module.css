@@ -1,0 +1,208 @@
+.create-api-token-dialog {
+    .content {
+        display: flex;
+        flex-direction: column;
+        width: 42rem;
+        max-width: 100%;
+        gap: var(--spacing-lg);
+    }
+
+    .form {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-lg);
+    }
+
+    /*
+     * While creating, only the access list scrolls: the name, the expiry and the
+     * buttons stay in view. Short screens keep scrolling the whole dialog, so the
+     * list is never squeezed to nothing.
+     */
+    @media (min-height: 40rem) {
+        .content:has(> .form) {
+            overflow: hidden;
+        }
+
+        .form,
+        .access-section {
+            min-height: 0;
+        }
+
+        .access-section .access-list {
+            min-height: 0;
+            overflow-y: auto;
+        }
+    }
+
+    /* Name, Expires and Access share one shape: label, control, one line of help */
+    .section {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+
+        .section-label {
+            margin: 0;
+            font-size: var(--font-size-md);
+            font-weight: var(--font-weight-semibold);
+        }
+
+        .section-hint {
+            margin: 0;
+            color: var(--color-text-muted);
+            font-size: var(--font-size-sm);
+
+            .emphasis {
+                color: var(--color-text);
+                font-weight: var(--font-weight-semibold);
+            }
+        }
+
+        .error {
+            color: var(--color-error-text);
+        }
+    }
+
+    .expiry-controls {
+        display: flex;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: var(--spacing-sm);
+
+        .date-input {
+            width: 12rem;
+        }
+    }
+
+    .access-list {
+        container: access-list / inline-size;
+        margin: 0;
+        border: var(--width-separator-sm) solid var(--color-separator);
+        border-radius: var(--border-radius-lg);
+        padding: 0;
+        list-style: none;
+
+        &.errored {
+            border-color: var(--color-error);
+        }
+
+        .access-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 20.25rem;
+            align-items: center;
+            padding: var(--spacing-sm) var(--spacing-md);
+            gap: var(--spacing-md);
+
+            + .access-row {
+                border-top: var(--width-separator-sm) solid var(--color-separator);
+            }
+
+            .resource {
+                display: flex;
+                flex-direction: column;
+                gap: var(--spacing-4xs);
+
+                .resource-name {
+                    font-weight: var(--font-weight-semibold);
+                }
+
+                .resource-description {
+                    color: var(--color-text-muted);
+                    font-size: var(--font-size-xs);
+                }
+            }
+
+            /* Same width per option, so Read lines up even where write is not offered */
+            .access-choice {
+                grid-auto-columns: 6.5rem;
+                justify-self: start;
+            }
+
+            @container access-list (max-width: 32rem) {
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--spacing-xs);
+            }
+        }
+    }
+
+    .reveal {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-lg);
+    }
+
+    .reveal-meta {
+        color: var(--color-text-muted);
+        font-size: var(--font-size-sm);
+
+        b {
+            color: var(--color-text);
+        }
+    }
+
+    .secret {
+        display: flex;
+        flex-direction: column;
+        border: var(--width-separator-sm) solid var(--color-separator-strong);
+        border-radius: var(--border-radius-md);
+        background-color: var(--color-background);
+        padding: var(--spacing-md);
+        gap: var(--spacing-sm);
+
+        .secret-value {
+            line-height: 1.5;
+            letter-spacing: 0.02em;
+            font-family: var(--font-family-mono);
+            font-size: var(--font-size-lg);
+            overflow-wrap: anywhere;
+            user-select: all;
+
+            .fixed {
+                color: var(--color-text-muted);
+            }
+
+            .id {
+                border-bottom: var(--width-separator-md) solid var(--color-primary);
+                color: var(--color-primary-text-strong);
+            }
+        }
+
+        .secret-foot {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            color: var(--color-text-muted);
+            font-size: var(--font-size-xs);
+            gap: var(--spacing-sm);
+
+            .id-key {
+                display: inline-block;
+                margin-right: var(--spacing-2xs);
+                background-color: var(--color-primary);
+                width: var(--spacing-md);
+                height: var(--width-separator-md);
+                vertical-align: middle;
+            }
+        }
+    }
+
+    .usage {
+        color: var(--color-text-muted);
+        font-size: var(--font-size-sm);
+
+        code {
+            border-radius: var(--border-radius-sm);
+            background-color: var(--color-primary-bg-subtle);
+            padding: var(--spacing-4xs) var(--spacing-2xs);
+            color: var(--color-text);
+            font-size: var(--font-size-xs);
+        }
+    }
+
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--spacing-sm);
+    }
+}

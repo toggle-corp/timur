@@ -1,4 +1,5 @@
 import {
+    decodeDate,
     encodeDate,
     isDefined,
     isFalsyString,
@@ -9,6 +10,8 @@ import {
     type MatchSorterOptions,
 } from 'match-sorter';
 import { ulid } from 'ulidx';
+
+import { type DateLike } from '#utils/temporal';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Func = (...args:any[]) => any;
@@ -303,8 +306,21 @@ const dateTimeFormatter = new Intl.DateTimeFormat(
     },
 );
 
-export function formatDateTime(date: Date) {
-    return dateTimeFormatter.format(date);
+export function formatDateTime(date: DateLike) {
+    return dateTimeFormatter.format(new Date(date));
+}
+
+const dateFormatter = new Intl.DateTimeFormat(
+    [],
+    {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+    },
+);
+
+export function formatDate(date: DateLike) {
+    return dateFormatter.format(new Date(date));
 }
 
 export function rankedSearchOnList<T>(
@@ -325,4 +341,16 @@ export function rankedSearchOnList<T>(
             ],
         },
     );
+}
+
+// Reads YYYY-MM-DD, allowing single-digit month and day, and rejects dates
+// that do not exist such as 2027-02-30
+export function parseDate(text: string) {
+    // 2027-1-5 becomes 2027-01-05
+    const padded = text.trim().replace(/-(\d)(?=-|$)/g, '-0$1');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(padded)) {
+        return undefined;
+    }
+    // decodeDate rolls a day that does not exist into the next month
+    return encodeDate(decodeDate(padded)) === padded ? padded : undefined;
 }
