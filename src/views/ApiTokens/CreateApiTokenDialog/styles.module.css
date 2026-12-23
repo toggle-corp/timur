@@ -10,7 +10,28 @@
     .form {
         display: flex;
         flex-direction: column;
-        gap: var(--spacing-xl);
+        gap: var(--spacing-lg);
+    }
+
+    /*
+     * While creating, only the access list scrolls: the name, the expiry and the
+     * buttons stay in view. Short screens keep scrolling the whole dialog, so the
+     * list is never squeezed to nothing.
+     */
+    @media (min-height: 40rem) {
+        .content:has(> .form) {
+            overflow: hidden;
+        }
+
+        .form,
+        .access-section {
+            min-height: 0;
+        }
+
+        .access-section .access-list {
+            min-height: 0;
+            overflow-y: auto;
+        }
     }
 
     /* Name, Expires and Access share one shape: label, control, one line of help */

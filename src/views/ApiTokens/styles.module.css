@@ -53,11 +53,7 @@
             }
 
             .empty-description {
-                display: flex;
-                align-items: center;
-                flex-direction: column;
                 max-width: 44ch;
-                gap: var(--spacing-md);
             }
         }
 

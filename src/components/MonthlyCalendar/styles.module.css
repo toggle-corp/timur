@@ -111,4 +111,71 @@
             }
         }
     }
+
+    /* Date picker: the month between its arrows, and only today, the pick and the range shown */
+    &.plain {
+        gap: var(--spacing-xs);
+
+        .header {
+            align-items: center;
+            gap: var(--spacing-2xs);
+
+            .prev-button {
+                order: 0;
+            }
+
+            .month-label {
+                flex-grow: 1;
+                order: 1;
+                text-align: center;
+                font-weight: var(--font-weight-semibold);
+            }
+
+            .next-button {
+                order: 2;
+            }
+
+            .spacer {
+                display: none;
+            }
+        }
+
+        .monthly-calendar {
+            gap: var(--spacing-3xs);
+
+            .day-name {
+                padding: var(--spacing-3xs) 0;
+                font-size: var(--font-size-xs);
+            }
+
+            .date {
+                &:not(:disabled):hover::before {
+                    background: var(--color-background);
+                }
+
+                &.today {
+                    color: var(--color-primary-text);
+                }
+
+                &.today::before {
+                    outline: var(--width-separator-sm) solid var(--color-primary);
+                }
+
+                &.selected {
+                    color: var(--color-on-primary);
+                    font-weight: var(--font-weight-semibold);
+                }
+
+                &.selected::before {
+                    transform: scale(0.85);
+                    background: var(--color-primary);
+                }
+
+                &:disabled {
+                    opacity: var(--opacity-disabled-element);
+                    text-decoration: line-through;
+                }
+            }
+        }
+    }
 }

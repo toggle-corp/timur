@@ -185,6 +185,8 @@ interface Props {
     // Dates outside this range (YYYY-MM-DD, inclusive) cannot be picked
     minDate?: string;
     maxDate?: string;
+    // A date picker: no journal data, heatmap or event markers
+    plain?: boolean;
 }
 
 function MonthlyCalendar(props: Props) {
@@ -197,6 +199,7 @@ function MonthlyCalendar(props: Props) {
         selectedDate,
         minDate,
         maxDate,
+        plain = false,
     } = props;
 
     const { year: yearFromContext, month: monthFromContext } = useContext(DateContext);
@@ -264,6 +267,7 @@ function MonthlyCalendar(props: Props) {
         query: MONTHLY_CALENDAR_DATA,
         variables: { dateGte: monthStart, dateLte: monthEnd },
         requestPolicy: 'cache-and-network',
+        pause: plain,
     });
 
     const debouncedLastEditedAt = useDebouncedValue(lastEditedAt, 2_000);
@@ -332,30 +336,46 @@ function MonthlyCalendar(props: Props) {
     }, [year, month, monthStart, monthEnd]);
 
     const formattedDate = dateFormatter.format(new Date(year, month, 1));
+    // No month to go to has a date that can be picked
+    const prevDisabled = !!minDate && monthStart <= minDate;
+    const nextDisabled = !!maxDate && monthEnd >= maxDate;
 
     return (
-        <div className={_cs(styles.calendarContainer, className)}>
+        <div
+            className={_cs(
+                styles.calendarContainer,
+                plain && styles.plain,
+                className,
+            )}
+        >
             <div className={styles.header}>
                 <Button
+                    className={styles.prevButton}
                     name={undefined}
                     variant="tertiary"
                     onClick={handlePrevMonth}
                     title="See previous month in calendar"
                     spacing="xs"
+                    disabled={prevDisabled}
                 >
                     <RiArrowLeftSLine />
                 </Button>
                 <Button
+                    className={styles.nextButton}
                     name={undefined}
                     variant="tertiary"
                     onClick={handleNextMonth}
                     title="See next month in calendar"
                     spacing="xs"
+                    disabled={nextDisabled}
                 >
                     <RiArrowRightSLine />
                 </Button>
                 <div className={styles.spacer} />
-                <div>
+                <div
+                    className={styles.monthLabel}
+                    aria-live="polite"
+                >
                     {formattedDate}
                 </div>
             </div>
@@ -387,13 +407,17 @@ function MonthlyCalendar(props: Props) {
 
                     const hasWork = (info?.totalMinutes ?? 0) > 0;
                     let heatmapColor: string | undefined;
-                    if (isFuture) {
+                    if (plain) {
+                        heatmapColor = undefined;
+                    } else if (isFuture) {
                         heatmapColor = hasWork ? heatmapAt(1) : undefined;
                     } else if (isOffDay) {
                         heatmapColor = hasWork ? heatmapAt(1) : MUTED_COLOR;
                     } else {
                         heatmapColor = getHeatmapColor(info);
                     }
+
+                    const title = plain ? date : getDateTooltip(date, info);
 
                     return (
                         <Button
@@ -407,7 +431,7 @@ function MonthlyCalendar(props: Props) {
                                 dateClassName,
                             )}
                             name={date}
-                            title={getDateTooltip(date, info)}
+                            title={title}
                             key={day.date}
                             style={{
                                 gridColumnStart: day.dayOfWeek + 1,

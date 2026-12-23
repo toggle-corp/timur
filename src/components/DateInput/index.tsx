@@ -16,7 +16,10 @@ import InputContainer, { Props as InputContainerProps } from '#components/InputC
 import MonthlyCalendar from '#components/MonthlyCalendar';
 import Popup from '#components/Popup';
 import RawInput from '#components/RawInput';
-import { formatDate } from '#utils/common';
+import {
+    formatDate,
+    parseDate,
+} from '#utils/common';
 
 import styles from './styles.module.css';
 
@@ -37,21 +40,17 @@ interface Props<NAME> extends InheritedProps {
     'aria-describedby'?: string;
 }
 
-// Reads YYYY-MM-DD, allowing single-digit month and day, and rejects dates
-// that do not exist such as 2027-02-30
-function parseDate(text: string) {
-    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text.trim());
-    const [, yearText, monthText, dayText] = match ?? [];
-    if (!yearText || !monthText || !dayText) {
-        return undefined;
+function getRangeError(date: string, minDate?: string, maxDate?: string) {
+    if (minDate && maxDate && (date < minDate || date > maxDate)) {
+        return `Pick a date from ${formatDate(minDate)} to ${formatDate(maxDate)}.`;
     }
-    const month = Number(monthText);
-    const day = Number(dayText);
-    const date = new Date(Date.UTC(Number(yearText), month - 1, day));
-    if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-        return undefined;
+    if (minDate && date < minDate) {
+        return `Pick a date on or after ${formatDate(minDate)}.`;
     }
-    return `${yearText}-${monthText.padStart(2, '0')}-${dayText.padStart(2, '0')}`;
+    if (maxDate && date > maxDate) {
+        return `Pick a date on or before ${formatDate(maxDate)}.`;
+    }
+    return undefined;
 }
 
 // A date field that takes a typed YYYY-MM-DD date or a pick from the app's
@@ -95,26 +94,14 @@ function DateInput<const NAME>(props: Props<NAME>) {
         onErrorChange?.(draftError);
     }, [draftError, onErrorChange]);
 
-    const getRangeError = useCallback((date: string) => {
-        if ((minDate && date < minDate) || (maxDate && date > maxDate)) {
-            if (minDate && maxDate) {
-                return `Pick a date from ${formatDate(minDate)} to ${formatDate(maxDate)}.`;
-            }
-            return minDate
-                ? `Pick a date on or after ${formatDate(minDate)}.`
-                : `Pick a date on or before ${formatDate(maxDate as string)}.`;
-        }
-        return undefined;
-    }, [minDate, maxDate]);
-
     const handleTextChange = useCallback((text: string | undefined) => {
         setDraft(text ?? '');
         setDraftError(undefined);
         const date = text ? parseDate(text) : undefined;
-        const newValue = date && !getRangeError(date) ? date : undefined;
+        const newValue = date && !getRangeError(date, minDate, maxDate) ? date : undefined;
         setSyncedValue(newValue);
         onChange(newValue, name);
-    }, [onChange, name, getRangeError]);
+    }, [onChange, name, minDate, maxDate]);
 
     // Errors wait until the user leaves the field, so a half-typed date is not flagged
     const handleBlur = useCallback(() => {
@@ -122,16 +109,14 @@ function DateInput<const NAME>(props: Props<NAME>) {
             return;
         }
         const date = parseDate(draft);
-        if (!date) {
-            setDraftError('Enter a date as YYYY-MM-DD.');
-            return;
-        }
-        setDraftError(getRangeError(date));
-        if (date === value) {
+        setDraftError(date
+            ? getRangeError(date, minDate, maxDate)
+            : 'Enter a date as YYYY-MM-DD.');
+        if (date && date === value) {
             // Shows the padded form, e.g. 2027-01-05 for 2027-1-5
             setDraft(date);
         }
-    }, [draft, value, getRangeError]);
+    }, [draft, value, minDate, maxDate]);
 
     const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
         if (event.altKey && event.key === 'ArrowDown') {
@@ -150,6 +135,7 @@ function DateInput<const NAME>(props: Props<NAME>) {
     }, [onChange, name]);
 
     const editable = !disabled && !readOnly;
+    const hasError = isDefined(draftError) || isDefined(error);
 
     return (
         <>
@@ -161,7 +147,7 @@ function DateInput<const NAME>(props: Props<NAME>) {
                 disabled={disabled}
                 readOnly={readOnly}
                 error={onErrorChange ? undefined : (draftError ?? error)}
-                errored={!!draftError || isDefined(error)}
+                errored={hasError}
                 actions={(
                     <>
                         {actions}
@@ -194,7 +180,7 @@ function DateInput<const NAME>(props: Props<NAME>) {
                         inputMode="numeric"
                         autoComplete="off"
                         aria-describedby={ariaDescribedBy}
-                        aria-invalid={!!draftError || isDefined(error)}
+                        aria-invalid={hasError}
                     />
                 )}
             />
@@ -215,6 +201,7 @@ function DateInput<const NAME>(props: Props<NAME>) {
                         onDateClick={handleDateClick}
                         minDate={minDate}
                         maxDate={maxDate}
+                        plain
                     />
                 )}
             </Popup>

@@ -90,6 +90,21 @@
                 .scope-access {
                     color: var(--color-text-muted);
                 }
+
+                /* A scope that needs a permission the user no longer has */
+                &.blocked {
+                    align-items: center;
+                    outline: var(--width-separator-sm) solid var(--color-warning);
+                    color: var(--color-warning-text);
+
+                    .scope-access {
+                        color: inherit;
+                    }
+
+                    .blocked-icon {
+                        flex-shrink: 0;
+                    }
+                }
             }
         }
     }

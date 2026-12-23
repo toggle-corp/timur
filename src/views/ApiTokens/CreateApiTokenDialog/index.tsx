@@ -33,7 +33,6 @@ import {
     type ApiTokenScopeEnum,
     type CreateApiTokenMutation,
     type CreateApiTokenMutationVariables,
-    type MyApiTokensQuery,
 } from '#generated/types/graphql';
 import useCopyToClipboard from '#hooks/useCopyToClipboard';
 import {
@@ -50,6 +49,14 @@ import {
     getEndOfDay,
     TOKEN_PREFIX,
 } from '../common';
+import {
+    type CreateApiTokenPreset,
+    type ExpiryKey,
+    expiryOptions,
+    getPresetState,
+    NAME_MAX_LENGTH,
+    type ScopeOption,
+} from './preset';
 
 import styles from './styles.module.css';
 
@@ -79,23 +86,9 @@ const CREATE_API_TOKEN = gql`
     }
 `;
 
-const NAME_MAX_LENGTH = 100;
 const MAX_EXPIRY_DAYS = 365;
 
-type ScopeOption = MyApiTokensQuery['enums']['ApiTokenScopes'][number];
 type CreatedToken = NonNullable<CreateApiTokenMutation['private']['createApiToken']['result']>;
-
-type ExpiryKey = '30' | '90' | '365' | 'custom';
-interface ExpiryOption {
-    key: ExpiryKey;
-    label: string;
-}
-const expiryOptions: ExpiryOption[] = [
-    { key: '30', label: '30 days' },
-    { key: '90', label: '90 days' },
-    { key: '365', label: '1 year' },
-    { key: 'custom', label: 'Custom' },
-];
 
 type AccessLevel = 'none' | 'read' | 'write';
 
@@ -109,7 +102,12 @@ function getAccessOptions(
             ? [{ key: 'read' as const, label: 'Read', title: read.description }]
             : []),
         ...(write
-            ? [{ key: 'write' as const, label: 'Read & write', title: write.description }]
+            ? [{
+                key: 'write' as const,
+                // Some resources, such as tasks, can only be written
+                label: read ? 'Read & write' : 'Write',
+                title: write.description,
+            }]
             : []),
     ];
 }
@@ -123,9 +121,12 @@ interface ScopeGroup {
     accessOptions: SegmentOption<AccessLevel>[];
 }
 
-// Rows of the scope table: one per resource, with its read and write scopes
-function getScopeGroups(options: ScopeOption[]): ScopeGroup[] {
-    const optionsByResource = listToGroupList(options, (option) => option.resource);
+// Rows of the scope table: one per resource, with its read and write scopes.
+// Scopes that need a permission the user does not have are left out, and so are
+// resources left with no scope.
+function getScopeGroups(options: ScopeOption[], usableScopes: ApiTokenScopeEnum[]): ScopeGroup[] {
+    const usableOptions = options.filter((option) => usableScopes.includes(option.key));
+    const optionsByResource = listToGroupList(usableOptions, (option) => option.resource);
     return mapToList(optionsByResource, (resourceOptions, resource) => {
         const read = resourceOptions.find((option) => option.action === 'read');
         const write = resourceOptions.find((option) => option.action === 'write');
@@ -146,6 +147,10 @@ function getScopeGroups(options: ScopeOption[]): ScopeGroup[] {
 
 interface Props {
     scopeOptions: ScopeOption[];
+    // Only these scopes are offered: the others need a permission the user does not have
+    usableScopes: ApiTokenScopeEnum[];
+    // Filled in from a link; the user still reviews it and creates the token
+    preset?: CreateApiTokenPreset;
     onClose: () => void;
     onCreate: () => void;
 }
@@ -166,6 +171,8 @@ const isGrantingAccess = (level: AccessLevel) => level !== 'none';
 function CreateApiTokenDialog(props: Props) {
     const {
         scopeOptions,
+        usableScopes,
+        preset,
         onClose,
         onCreate,
     } = props;
@@ -181,12 +188,17 @@ function CreateApiTokenDialog(props: Props) {
     const expirySummaryId = useId();
     const accessLabelId = useId();
 
-    const [name, setName] = useState<string | undefined>();
-    const [expiry, setExpiry] = useState<ExpiryKey>('30');
-    const [customDate, setCustomDate] = useState<string | undefined>();
+    // Worked out once, when the dialog opens
+    const [presetState] = useState(() => (
+        preset ? getPresetState(preset, scopeOptions, usableScopes, minDate, maxDate) : undefined
+    ));
+
+    const [name, setName] = useState<string | undefined>(presetState?.name);
+    const [expiry, setExpiry] = useState<ExpiryKey>(presetState?.expiry ?? '30');
+    const [customDate, setCustomDate] = useState<string | undefined>(presetState?.customDate);
     // A typed date that cannot be used, shown in the summary line
     const [customDateError, setCustomDateError] = useState<string | undefined>();
-    const [scopes, setScopes] = useState<ApiTokenScopeEnum[]>([]);
+    const [scopes, setScopes] = useState<ApiTokenScopeEnum[]>(presetState?.scopes ?? []);
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
     const [createdToken, setCreatedToken] = useState<CreatedToken | undefined>();
 
@@ -197,7 +209,14 @@ function CreateApiTokenDialog(props: Props) {
         CreateApiTokenMutationVariables
     >(CREATE_API_TOKEN);
 
-    const scopeGroups = useMemo(() => getScopeGroups(scopeOptions), [scopeOptions]);
+    const scopeGroups = useMemo(
+        () => getScopeGroups(scopeOptions, usableScopes),
+        [scopeOptions, usableScopes],
+    );
+
+    const skippedScopesMessage = presetState && presetState.skippedScopes.length > 0
+        ? `This link asked for access you can't give, so it is left out: ${presetState.skippedScopes.join(', ')}.`
+        : undefined;
 
     const expiresAt = expiry === 'custom' ? customDate : addDays(today, Number(expiry));
     const expiryError = (expiry === 'custom' ? customDateError : undefined)
@@ -387,6 +406,14 @@ function CreateApiTokenDialog(props: Props) {
                 onSubmit={handleSubmit}
                 noValidate
             >
+                {isDefined(skippedScopesMessage) && (
+                    <Message
+                        variant="warning"
+                        banner
+                        icon={<RiErrorWarningLine />}
+                        description={skippedScopesMessage}
+                    />
+                )}
                 <section className={styles.section}>
                     <h4
                         id={nameLabelId}
@@ -454,7 +481,7 @@ function CreateApiTokenDialog(props: Props) {
                         {expirySummary}
                     </p>
                 </section>
-                <section className={styles.section}>
+                <section className={_cs(styles.section, styles.accessSection)}>
                     <h4
                         id={accessLabelId}
                         className={styles.sectionLabel}

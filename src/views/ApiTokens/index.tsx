@@ -1,10 +1,12 @@
 import {
     useCallback,
+    useEffect,
     useId,
     useMemo,
     useState,
 } from 'react';
 import { RiErrorWarningLine } from 'react-icons/ri';
+import { useSearchParams } from 'react-router-dom';
 import {
     _cs,
     compareDate,
@@ -34,6 +36,7 @@ import {
 import useCurrentDate from '#hooks/useCurrentDate';
 import { getFieldErrors } from '#utils/errors';
 
+import { type CreateApiTokenPreset } from './CreateApiTokenDialog/preset';
 import ApiTokenRow, {
     type ApiToken,
     type DisplayStatus,
@@ -54,6 +57,7 @@ const MY_API_TOKENS = gql`
                 action
                 resourceLabel
                 resourceDescription
+                requiredPermission
             }
             ApiTokenStatus {
                 key
@@ -62,6 +66,7 @@ const MY_API_TOKENS = gql`
         }
         private {
             id
+            myUsableApiTokenScopes
             myApiTokens {
                 id
                 name
@@ -160,7 +165,16 @@ const filterLabelSelector = (option: FilterOption) => option.label;
 
 type StatusFilter = 'all' | ApiTokenStatusEnum;
 
-const filterKeys: StatusFilter[] = ['all', 'ACTIVE', 'EXPIRED', 'REVOKED'];
+// A link with ?create opens the create dialog, filled in from the other keys
+const PRESET_KEYS = ['create', 'scopes', 'name', 'expiry'];
+
+function getPreset(searchParams: URLSearchParams): CreateApiTokenPreset {
+    return {
+        name: searchParams.get('name') ?? undefined,
+        expiry: searchParams.get('expiry') ?? undefined,
+        scopes: (searchParams.get('scopes') ?? '').split(','),
+    };
+}
 
 // "Active" covers tokens that expire soon as well
 function matchesFilter(filter: StatusFilter, displayStatus: DisplayStatus) {
@@ -173,9 +187,12 @@ export function Component() {
     const now = useCurrentDate(CLOCK_INTERVAL_MS).getTime();
 
     // Captured on open, so a failed list refetch does not unmount the dialog
-    const [dialogScopeOptions, setDialogScopeOptions] = useState<
-        MyApiTokensQuery['enums']['ApiTokenScopes'] | undefined
-    >();
+    const [dialogData, setDialogData] = useState<{
+        scopeOptions: MyApiTokensQuery['enums']['ApiTokenScopes'];
+        usableScopes: MyApiTokensQuery['private']['myUsableApiTokenScopes'];
+        preset?: CreateApiTokenPreset;
+    } | undefined>();
+    const [searchParams, setSearchParams] = useSearchParams();
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [revokeError, setRevokeError] = useState<{ id: string, message: string } | undefined>();
 
@@ -200,15 +217,23 @@ export function Component() {
         [data, now],
     );
 
+    // The statuses come from the backend, after "All"
+    const statusOptions = data?.enums.ApiTokenStatus;
+    const filterKeys = useMemo(
+        (): StatusFilter[] => ['all', ...(statusOptions ?? []).map((option) => option.key)],
+        [statusOptions],
+    );
     const filterCounts = useMemo(
         () => listToMap(
             filterKeys,
             (key) => key,
             (key) => tokens.filter(({ displayStatus }) => matchesFilter(key, displayStatus)).length,
         ),
-        [tokens],
+        [filterKeys, tokens],
     );
-    const activeCount = filterCounts.ACTIVE;
+    const activeCount = tokens.filter(
+        ({ displayStatus }) => matchesFilter('ACTIVE', displayStatus),
+    ).length;
     // Filters only help once some tokens no longer work
     const showFilters = activeCount < tokens.length;
     const appliedFilter = showFilters ? statusFilter : 'all';
@@ -247,12 +272,37 @@ export function Component() {
         ? `No ${appliedFilterLabel.toLowerCase()} tokens`
         : undefined;
 
+    const usableScopes = data?.private.myUsableApiTokenScopes;
+
     const handleCreateClick = useCallback(() => {
-        setDialogScopeOptions(scopeOptions);
-    }, [scopeOptions]);
+        if (scopeOptions && usableScopes) {
+            setDialogData({ scopeOptions, usableScopes });
+        }
+    }, [scopeOptions, usableScopes]);
+
+    // Opens the dialog from a link once the scopes have loaded, then clears the link's keys
+    // so a reload does not open it again. Past the token limit, the limit message shows instead.
+    const createRequested = searchParams.has('create');
+    useEffect(() => {
+        if (!createRequested || !scopeOptions || !usableScopes) {
+            return;
+        }
+        if (!limitReached) {
+            setDialogData({
+                scopeOptions,
+                usableScopes,
+                preset: getPreset(searchParams),
+            });
+        }
+        setSearchParams((oldParams) => {
+            const newParams = new URLSearchParams(oldParams);
+            PRESET_KEYS.forEach((key) => newParams.delete(key));
+            return newParams;
+        }, { replace: true });
+    }, [createRequested, scopeOptions, usableScopes, limitReached, searchParams, setSearchParams]);
 
     const handleCreateDialogClose = useCallback(() => {
-        setDialogScopeOptions(undefined);
+        setDialogData(undefined);
     }, []);
 
     const handleCreate = useCallback(() => {
@@ -283,14 +333,15 @@ export function Component() {
                 ? 'Expires soon'
                 : statusLabels[displayStatusToStatus[displayStatus]],
             scopeOptionsByKey,
+            usableScopes,
             onRevoke: handleRevoke,
             revokeDisabled: revokePending,
             revokeError: revokeError?.id === token.id ? revokeError.message : undefined,
         }),
-        [statusLabels, scopeOptionsByKey, handleRevoke, revokePending, revokeError],
+        [statusLabels, scopeOptionsByKey, usableScopes, handleRevoke, revokePending, revokeError],
     );
 
-    const createDisabled = limitReached || !scopeOptions;
+    const createDisabled = limitReached || !scopeOptions || !usableScopes;
 
     return (
         <Page
@@ -375,15 +426,6 @@ export function Component() {
                         <div className={styles.emptyDescription}>
                             Create one to log time or read your journal from a script.
                             You pick what it can access and when it expires.
-                            <Button
-                                name={undefined}
-                                onClick={handleCreateClick}
-                                title="Create token"
-                                variant="tertiary"
-                                disabled={createDisabled}
-                            >
-                                Create token
-                            </Button>
                         </div>
                     )}
                     filteredEmptyMessage={filteredEmptyMessage}
@@ -398,9 +440,11 @@ export function Component() {
                     Each leaves this list 30 days after it expired or was revoked.
                 </p>
             )}
-            {dialogScopeOptions && (
+            {dialogData && (
                 <CreateApiTokenDialog
-                    scopeOptions={dialogScopeOptions}
+                    scopeOptions={dialogData.scopeOptions}
+                    usableScopes={dialogData.usableScopes}
+                    preset={dialogData.preset}
                     onClose={handleCreateDialogClose}
                     onCreate={handleCreate}
                 />
